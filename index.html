@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0a0b">
+<link rel="manifest" href="manifest.json">
+<title>Vitrine</title>
+<style>
+  :root{
+    --bg:#0a0a0b;            /* near-black base */
+    --ink:#f4f2ee;           /* warm off-white text */
+    --muted:rgba(244,242,238,.55);
+    --line:rgba(244,242,238,.14);
+    --accent:#d98a3d;        /* single warm amber accent (workwear/industrial) */
+    --fade:1200ms;           /* crossfade duration */
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;background:var(--bg);overflow:hidden}
+  body{
+    font-family:"Helvetica Neue",Arial,system-ui,sans-serif;
+    color:var(--ink);-webkit-font-smoothing:antialiased;cursor:none;
+  }
+  #stage{position:fixed;inset:0;background:var(--bg)}
+
+  /* two crossfading layers */
+  .layer{position:absolute;inset:0;opacity:0;transition:opacity var(--fade) ease}
+  .layer.active{opacity:1}
+  .bg{position:absolute;inset:-6%;background-size:cover;background-position:center;
+      filter:blur(34px) brightness(.42) saturate(1.05);transform:scale(1.1)}
+  .fg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
+      will-change:transform}
+  .layer.active .fg{animation:kb var(--kbdur) ease-out forwards}
+  @keyframes kb{from{transform:scale(1.005)}to{transform:scale(1.075) translate(-1.2%,-0.8%)}}
+
+  /* gentle vignette so labels stay readable on any photo */
+  #scrim{position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(to top,rgba(8,8,9,.78) 0%,rgba(8,8,9,0) 28%)}
+
+  /* labels: industrial uppercase brand + light product name */
+  #info{position:absolute;left:0;right:0;bottom:5.2vh;text-align:center;
+    pointer-events:none;padding:0 6vw}
+  #brand{font-size:1.05vw;font-weight:700;letter-spacing:.42em;text-transform:uppercase;
+    color:var(--accent);margin-bottom:1.1vh}
+  #brand::before,#brand::after{content:"";display:inline-block;width:3vw;height:1px;
+    background:var(--line);vertical-align:middle;margin:0 1.2vw}
+  #name{font-size:2.5vw;font-weight:300;letter-spacing:.01em;line-height:1.15;
+    max-width:60vw;margin:0 auto}
+  #price{margin-top:1.4vh;font-size:2.9vw;font-weight:600;letter-spacing:.01em;
+    color:var(--accent)}
+  #price s{color:var(--muted);font-weight:400;font-size:.62em;margin-right:.5em;
+    text-decoration-thickness:1px}
+
+  /* slide-rhythm hairline */
+  #rail{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--line)}
+  #fill{height:100%;width:0;background:var(--accent);transition:width 80ms linear}
+
+  /* start gate (fullscreen + wake-lock need a tap on Android) */
+  #gate{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:18px;background:var(--bg);z-index:9;cursor:pointer}
+  #gate h1{font-size:clamp(20px,3vw,34px);font-weight:300;letter-spacing:.02em}
+  #gate .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);
+    animation:pulse 1.6s ease-in-out infinite}
+  #gate p{color:var(--muted);font-size:14px;letter-spacing:.16em;text-transform:uppercase}
+  @keyframes pulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+
+  /* setup / empty state */
+  #msg{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;
+    justify-content:center;gap:14px;text-align:center;padding:8vw;background:var(--bg);z-index:8}
+  #msg.show{display:flex}
+  #msg code{color:var(--accent);font-family:ui-monospace,Menlo,monospace;font-size:13px}
+  #msg span{color:var(--muted);font-size:15px;max-width:520px;line-height:1.6}
+
+  @media (max-width:820px){
+    #brand{font-size:11px}#name{font-size:5.4vw;max-width:84vw}#price{font-size:6.4vw}
+    #brand::before,#brand::after{width:7vw;margin:0 3vw}
+  }
+  @media (prefers-reduced-motion:reduce){.layer.active .fg{animation:none}.bg{transform:scale(1.06)}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="layer" id="L0"><div class="bg"></div><img class="fg" alt=""></div>
+  <div class="layer" id="L1"><div class="bg"></div><img class="fg" alt=""></div>
+  <div id="scrim"></div>
+  <div id="info"><div id="brand"></div><div id="name"></div><div id="price"></div></div>
+  <div id="rail"><div id="fill"></div></div>
+
+  <div id="gate">
+    <div class="dot"></div>
+    <h1>Vitrine produits</h1>
+    <p>Toucher pour démarrer</p>
+  </div>
+
+  <div id="msg">
+    <strong style="font-weight:600;letter-spacing:.04em">Configuration requise</strong>
+    <span>Colle l'URL de ton relais Google Apps Script dans <code>RELAY_URL</code>, puis recharge la page.</span>
+  </div>
+</div>
+
+<script>
+/* ===================== CONFIG ===================== */
+const RELAY_URL   = "https://script.google.com/macros/s/AKfycbw7H_RNENyf2hP6mws4u7UeaGq50GRtndzT0AHTW7tpQtefT7uerOJxP0JG9X3lSk4lpA/exec"; // .../exec
+const SLIDE_MS    = 6000;   // durée par photo
+const SHOW_BRAND  = true;   // badge marque (DAZI / GILET / PYJAMA MEDICAL)
+const SHOW_NAME   = true;   // nom du produit
+const SHOW_PRICE  = true;   // prix
+const CURRENCY    = "DH";   // suffixe monnaie
+const REFRESH_MIN = 15;     // re-sync silencieux pour capter les nouveaux produits
+/* ================================================== */
+
+const layers = [document.getElementById('L0'), document.getElementById('L1')];
+const fill   = document.getElementById('fill');
+const elBrand= document.getElementById('brand');
+const elName = document.getElementById('name');
+const elPrice= document.getElementById('price');
+const gate   = document.getElementById('gate');
+const msg    = document.getElementById('msg');
+
+let slides = [], order = [], pos = 0, active = 0, timer = null, progT = null;
+document.documentElement.style.setProperty('--kbdur', (SLIDE_MS + 1200) + 'ms');
+
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=(Math.random()*(i+1))|0;[a[i],a[j]]=[a[j],a[i]];}return a;}
+
+function fmt(v){
+  const n = parseFloat(v);
+  if(!isFinite(n) || n<=0) return '';
+  const s = (Math.round(n*100)/100).toString().replace(/\.00?$/,'');
+  return s.replace(/\B(?=(\d{3})+(?!\d))/g,' ') + ' ' + CURRENCY;
+}
+
+async function load(){
+  if(!RELAY_URL || RELAY_URL.indexOf('PASTE_') === 0){ msg.classList.add('show'); return false; }
+  try{
+    const r = await fetch(RELAY_URL, {cache:'no-store'});
+    const data = await r.json();
+    if(Array.isArray(data) && data.length){
+      // dédup par URL d'image
+      const seen = new Set(), clean = [];
+      data.forEach(s=>{ if(s.img && !seen.has(s.img)){ seen.add(s.img); clean.push(s); }});
+      slides = clean;
+      order = shuffle([...slides.keys()]);
+      msg.classList.remove('show');
+      return true;
+    }
+  }catch(e){}
+  if(!slides.length){
+    msg.querySelector('span').innerHTML = "Aucune photo reçue. Vérifie le relais et les clés API des 3 sites.";
+    msg.classList.add('show');
+  }
+  return false;
+}
+
+function preload(i){ if(slides[i]){ const im=new Image(); im.src=slides[i].img; } }
+
+function show(slide){
+  const next = 1 - active;
+  const L = layers[next];
+  const img = L.querySelector('.fg');
+  const bg  = L.querySelector('.bg');
+
+  img.onerror = ()=>{ tick(); };          // photo cassée -> on saute
+  img.src = slide.img;
+  bg.style.backgroundImage = 'url("'+slide.img+'")';
+
+  elBrand.textContent = SHOW_BRAND ? (slide.brand||'') : '';
+  elBrand.style.display = SHOW_BRAND ? 'block' : 'none';
+  elName.textContent  = SHOW_NAME ? (slide.name||'') : '';
+
+  if(SHOW_PRICE){
+    const now = fmt(slide.price);
+    const reg = fmt(slide.regular);
+    if(now && slide.onSale && reg && reg!==now){
+      elPrice.innerHTML = '<s>'+reg+'</s>'+now;
+    }else{
+      elPrice.textContent = now;
+    }
+  }else{
+    elPrice.textContent = '';
+  }
+
+  layers[active].classList.remove('active');
+  L.classList.add('active');
+  active = next;
+}
+
+function progress(){
+  let t0 = performance.now();
+  clearInterval(progT);
+  progT = setInterval(()=>{
+    const p = Math.min(1, (performance.now()-t0)/SLIDE_MS);
+    fill.style.width = (p*100)+'%';
+    if(p>=1) clearInterval(progT);
+  },80);
+}
+
+function tick(){
+  if(!order.length) return;
+  show(slides[order[pos]]);
+  progress();
+  preload(order[(pos+1)%order.length]);   // précharge la suivante
+  pos = (pos+1) % order.length;
+  if(pos===0) shuffle(order);              // remélange à chaque tour
+}
+
+function start(){
+  if(timer) clearInterval(timer);
+  tick();
+  timer = setInterval(tick, SLIDE_MS);
+}
+
+/* garder l'écran allumé (en plus de Fully Kiosk) */
+async function wake(){ try{ await navigator.wakeLock.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') wake(); });
+
+gate.addEventListener('click', async ()=>{
+  gate.style.display='none';
+  try{ await document.documentElement.requestFullscreen(); }catch(e){}
+  await wake();
+  if(slides.length) start();
+});
+
+/* re-sync silencieux */
+setInterval(load, REFRESH_MIN*60*1000);
+
+/* boot */
+load().then(ok=>{ if(ok){ /* attend le tap sur le gate */ } });
+</script>
+</body>
+</html>
